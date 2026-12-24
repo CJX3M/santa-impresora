@@ -6,8 +6,8 @@ avanza un minuto. 1,440 pasadas y listo. Santa es mágico: aquí no hay física.
 
 **Verlo en acción:** https://cjx3m.github.io/santa-impresora/
 
-## Siguiente paso
-Un globo 3D en lugar del mapa plano, que gira para seguir a Santa.
+## Vistas
+Un globo que gira para seguir a Santa, o el mapa plano (botón «Ver mapa»).
 
 ## Editar
 El código está en `template.html`; `index.html` se genera (no lo edites a mano):

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Santa, la impresora de medianoche</title>
-<meta name="claude:search" content="Animación interactiva de Santa repartiendo regalos como una impresora de punto, siguiendo el meridiano de medianoche sobre un mapa plano del mundo. Se puede pausar, cambiar la velocidad y recorrer la noche con una barra de tiempo.">
+<meta name="claude:search" content="Animación interactiva de Santa repartiendo regalos como una impresora de punto, siguiendo el meridiano de medianoche sobre un globo que gira o un mapa plano. Se puede pausar, cambiar la velocidad y recorrer la noche con una barra de tiempo.">
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box}
@@ -20,6 +20,10 @@ p.sub{margin:2px 0 12px;color:#9aa6c8}
 .mapbox{flex:3 1 600px;min-width:0}
 .lensbox{flex:1 1 220px;min-width:0}
 canvas{display:block;width:100%;border-radius:8px;background:#0b1228}
+.globewrap{position:relative;max-width:min(100%,72vh);margin:0 auto}
+.globewrap canvas{aspect-ratio:1;background:none}
+.globewrap #over{position:absolute;inset:0}
+[hidden]{display:none!important}
 .cap{color:#9aa6c8;font-size:12px;margin:4px 2px}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
 button{background:#1c2749;color:#e8ecf8;border:1px solid #33406e;border-radius:6px;padding:7px 14px;cursor:pointer;font:inherit}
@@ -40,12 +44,14 @@ input[type=range]{flex:1 1 260px;accent-color:#e0545c}
  <div class="stat"><span>Regalos entregados</span><b id="sDone"></b></div>
 </div>
 <div class="stage">
- <div class="mapbox"><canvas id="map" role="img" aria-label="Mapa del mundo con la línea de medianoche y el trineo"></canvas>
+ <div class="mapbox"><div class="globewrap" id="globewrap"><canvas id="globe" role="img" aria-label="Globo que gira siguiendo la línea de medianoche y el trineo"></canvas><canvas id="over" aria-hidden="true"></canvas></div>
+  <canvas id="map" role="img" aria-label="Mapa del mundo con la línea de medianoche y el trineo"></canvas>
   <div class="cap">Las luces doradas son casas que ya recibieron su regalo.</div></div>
  <div class="lensbox"><canvas id="lens" role="img" aria-label="Acercamiento a la franja actual"></canvas>
   <div class="cap">🔍 Lupa: la franja de este minuto (entre las líneas rojas).</div></div>
 </div>
 <div class="ctl">
+ <button id="view"></button>
  <button id="play">⏸ Pausa</button>
  <button data-rate="0.125">🐢 Lenta</button>
  <button data-rate="2">🚶 Media</button>
@@ -91,9 +97,10 @@ const perHouse = GIFTS / houses.length;
 const before = [0];
 for (let k = 0; k < TOTAL; k++) before.push(before[k] + passes[k].length);
 
-let t = 0, rate = 0.125, playing = true, printed = 0; // t en minutos; rate en minutos por segundo
+let globeView = true, t = 0, rate = 16, playing = true, printed = 0; // t en minutos; rate en minutos por segundo
 
 const map = $('map'), lens = $('lens');
+const globe = $('globe'), over = $('over'), tex = document.createElement('canvas');
 const base = document.createElement('canvas'), lights = document.createElement('canvas');
 let W, H, LW, LH, dpr;
 
@@ -110,21 +117,28 @@ const X = lon => (lon + 180) / 360 * W, Y = lat => (90 - lat) / 180 * H;
 
 function size() {
   dpr = window.devicePixelRatio || 1;
-  W = map.clientWidth; H = W / 2;
-  LW = lens.clientWidth; LH = Math.max(H, 300);
-  for (const [c,w,h] of [[map,W,H],[base,W,H],[lights,W,H],[lens,LW,LH]]) {
-    c.width = w*dpr; c.height = h*dpr; c.getContext('2d').setTransform(dpr,0,0,dpr,0,0);
-  }
-  map.style.height = H + 'px'; lens.style.height = LH + 'px';
+  $('globewrap').hidden = !globeView; map.hidden = globeView;
+  $('view').textContent = globeView ? '🗺️ Ver mapa' : '🌍 Ver globo';
+  const layer = globeView ? 1 : dpr;
+  if (globeView) { W = 2048; H = 1024; } else { W = map.clientWidth; H = W / 2; map.style.height = H + 'px'; }
+  LW = lens.clientWidth; LH = Math.max(globeView ? globe.clientWidth : H, 300);
+  const sized = [[base,W,H,layer],[lights,W,H,layer],[lens,LW,LH,dpr]];
+  if (globeView) { const d = globe.clientWidth; tex.width = W; tex.height = H; globe.width = globe.height = d*dpr; sized.push([over,d,d,dpr]); }
+  else sized.push([map,W,H,dpr]);
+  for (const [c,w,h,k] of sized) { c.width = w*k; c.height = h*k; c.getContext('2d').setTransform(k,0,0,k,0,0); }
+  lens.style.height = LH + 'px';
   const b = base.getContext('2d');
+  b.fillStyle = '#0b1228'; b.fillRect(0,0,W,H);
   drawLand(b, X, Y);
   b.fillStyle = 'rgba(150,170,220,.28)';
-  for (const h of houses) b.fillRect(X(h.lon), Y(h.lat), 1, 1);
+  const dot = globeView ? 2 : 1;
+  for (const h of houses) b.fillRect(X(h.lon), Y(h.lat), dot, dot);
   repaint();
 }
 const light = h => {
   const c = lights.getContext('2d');
-  c.fillStyle = '#ffd25e'; c.fillRect(X(h.lon)-.6, Y(h.lat)-.6, 1.4, 1.4);
+  const r = globeView ? 2.6 : 1.4;
+  c.fillStyle = '#ffd25e'; c.fillRect(X(h.lon)-r/2, Y(h.lat)-r/2, r, r);
 };
 function repaint() {
   lights.getContext('2d').clearRect(0,0,W,H);
@@ -151,6 +165,62 @@ function sled(f) {
   return {lat:90, part:0, phase:'⏳ Esperando'};
 }
 
+const gl = globe.getContext('webgl');
+let uLon;
+if (gl) {
+  const prog = gl.createProgram();
+  for (const [type, src] of [
+    [gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 v; void main(){ v = p; gl_Position = vec4(p,0.,1.); }'],
+    [gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v; uniform sampler2D tex; uniform float lon0;
+      void main(){ vec2 p = v / 0.94; float r = dot(p,p);
+        if (r > 1.) { float a = max(0., 1. - (sqrt(r) - 1.) / .06); gl_FragColor = vec4(.25,.4,.85,1.) * a * a * .5; return; }
+        float z = sqrt(1. - r), lat = asin(p.y), lon = lon0 + atan(p.x, z);
+        vec3 c = texture2D(tex, vec2(fract(lon / 6.2831853 + .5), .5 - lat / 3.1415927)).rgb;
+        gl_FragColor = vec4(c * (.55 + .6 * z), 1.); }`]]) {
+    const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(prog, sh);
+  }
+  gl.linkProgram(prog); gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'p');
+  gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  uLon = gl.getUniformLocation(prog, 'lon0');
+} else globeView = false;
+
+// El mundo gira de modo que la medianoche (y Santa) quedan siempre al frente.
+function drawGlobe(east, mid, lat) {
+  const c = tex.getContext('2d');
+  c.drawImage(base,0,0);
+  c.fillStyle = 'rgba(255,210,94,.08)';
+  const from = X(east), width = W - from; // ya entregado: desde Santa hasta la línea de fecha
+  c.fillRect(from,0,width,H);
+  c.drawImage(lights,0,0);
+  gl.viewport(0,0,globe.width,globe.height);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, tex);
+  gl.uniform1f(uLon, mid * Math.PI/180);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const d = over.clientWidth, R = d/2*0.94, o = over.getContext('2d');
+  o.clearRect(0,0,d,d);
+  o.fillStyle = '#ff4d57'; o.fillRect(d/2-1, d/2-R, 2, 2*R);
+  o.font = '32px system-ui'; o.textAlign = 'center'; o.textBaseline = 'middle';
+  o.fillText('🛷', d/2, d/2 - R*Math.sin(lat*Math.PI/180));
+}
+
+function drawMap(east, mid, lat) {
+  const g = map.getContext('2d');
+  g.clearRect(0,0,W,H);
+  g.drawImage(base,0,0,W,H);
+  g.fillStyle = 'rgba(255,210,94,.07)'; g.fillRect(X(east),0,W - X(east),H);
+  g.drawImage(lights,0,0,W,H);
+  g.fillStyle = '#ff4d57'; g.fillRect(X(mid)-1,0,2,H);
+  g.font = '22px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('🛷', Math.max(12, Math.min(W-12, X(mid))), Math.max(11, Math.min(H-11, Y(lat))));
+}
+
 function draw() {
   advanceLights();
   const end = t >= TOTAL;
@@ -158,15 +228,7 @@ function draw() {
   const east = 180 - 0.25*k, west = east - 0.25, mid = (east+west)/2;
   const s = sled(f), lon = s.part === -1 ? (east+mid)/2 : s.part === 1 ? (west+mid)/2 : mid;
 
-  const g = map.getContext('2d');
-  g.clearRect(0,0,W,H);
-  g.drawImage(base,0,0,W,H);
-  g.fillStyle = 'rgba(255,210,94,.07)'; g.fillRect(X(east),0,W - X(east),H);
-  g.drawImage(lights,0,0,W,H);
-  g.fillStyle = '#ff4d57'; g.fillRect(X(mid)-1,0,2,H);
-  const sy = Math.max(11, Math.min(H-11, Y(s.lat)));
-  g.font = '22px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('🛷', Math.max(12, Math.min(W-12, X(mid))), sy);
+  (globeView ? drawGlobe : drawMap)(east, mid, s.lat);
 
   // Lupa: 2° de longitud por 40° de latitud, siguiendo al trineo.
   const l = lens.getContext('2d'), SPAN = 2, TALL = 40;
@@ -206,14 +268,16 @@ function setRate(r) {
 }
 const setPlaying = p => { playing = p; $('play').textContent = p ? '⏸ Pausa' : '▶ Seguir'; };
 document.querySelectorAll('[data-rate]').forEach(b => b.onclick = () => setRate(+b.dataset.rate));
+$('view').hidden = !gl;
+$('view').onclick = () => { globeView = !globeView; size(); };
 $('play').onclick = () => { if (t >= TOTAL) t = 0; setPlaying(!playing); };
 $('reset').onclick = () => { t = 0; setPlaying(true); };
 $('seek').oninput = e => { t = +e.target.value; };
 addEventListener('resize', size);
 
 // Conserva el punto de la animación si la página se actualiza.
-window.claude?.hot?.snapshot(() => ({t, rate, playing}));
-function start(d) { if (d && 't' in d) { t = d.t; rate = d.rate; setPlaying(d.playing); setRate(rate); } }
+window.claude?.hot?.snapshot(() => ({t, rate, playing, globeView}));
+function start(d) { if (d && 't' in d) { t = d.t; rate = d.rate; setPlaying(d.playing); setRate(rate); if (d.globeView !== undefined && gl && d.globeView !== globeView) { globeView = d.globeView; size(); } } }
 size(); setRate(rate);
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
 let last;
